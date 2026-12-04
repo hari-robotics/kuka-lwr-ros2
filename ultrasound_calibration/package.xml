@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>ultrasound_calibration</name>
+  <version>0.0.0</version>
+  <description>Calibration of the ultrasound image frame (probe frame) with respect to the end effector of the KUKA LWR: landmark recording, calibration, validation, probe pose publisher, and the calibration loader shared with nearlab/controller</description>
+  <maintainer email="hari@todo.todo">hari</maintainer>
+  <license>TODO</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>lwr_controllers</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>tf2_geometry_msgs</exec_depend>
+  <exec_depend>tf_transformations</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,13 @@
+# All the value below are need to be calibrated manually
+
+# 4-point xyz calibration
+# tooltip position with respect to the end-effector
+# unit: mm
+
+
+# Position of the landmark in the robot base frame, unit: mm
+# 2026-12-03
+landmark_position:
+  x: -308.16
+  y: 556.74
+  z: 50.35
