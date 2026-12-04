@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 
 find_package(ament_cmake REQUIRED)
 set(dependencies rclcpp std_msgs geometry_msgs sensor_msgs trajectory_msgs control_msgs std_srvs lwr_controllers
-  message_filters kdl_parser orocos_kdl_vendor urdf)
+  message_filters kdl_parser orocos_kdl_vendor urdf tf2_eigen)
 foreach(dependency IN LISTS dependencies)
   find_package(${dependency} REQUIRED)
 endforeach()
@@ -45,5 +45,5 @@ endforeach()
 
 install(TARGETS ${executables} DESTINATION lib/${PROJECT_NAME})
 # Python nodes, run with ros2 run / launch like the C++ executables
-install(PROGRAMS scripts/drag_demonstration.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/drag_demonstration.py scripts/teleop_demonstration.py DESTINATION lib/${PROJECT_NAME})
 ament_package()

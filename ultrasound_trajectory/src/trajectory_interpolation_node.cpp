@@ -11,28 +11,35 @@
  * ~max_angular_vel (linear for the position, slerp for the rotation). The first target starts from the measured pose
  * and is approached at the velocity limits. Before it the node publishes nothing.
  *
- * Command interface as in scripts/drag_demonstration.py: x_fri is the lwr_7_link pose of
- * /cartesian_position/pose/end_effector itself (roll/pitch/yaw, R = Rz(yaw) Ry(pitch) Rx(roll)), in the base frame,
- * with no tool offset applied: commanding the measured pose holds the robot where it is.
+ * Probe frame only: the measured poses, the targets and the commands are poses of the probe frame P (ultrasound
+ * image frame) in the base frame. ultrasound_calibration/probe_interface applies the probe calibration: it publishes
+ * the measured probe pose on /probe/pose and converts the commands of /probe_impedance_controller/impedance/command
+ * (k_fri, d_fri, f_fri) and /probe_impedance_controller/pose/command (the probe pose), published in that order every
+ * step, to the end-effector commands of the Cartesian impedance controller. Commanding the measured pose holds
+ * the robot where it is. The interpolation (and the velocity limits) are those of the probe frame origin.
  *
- * Along the z axis of the end-effector frame the probe is force controlled, as in linear_traj_node_Luca: the
- * commanded position on that axis is the measured one (no spring), f_fri.force.z = ~contact_force [N] (ramped up
- * over ~force_ramp_time from the first target) and the stiffness on that axis is ~stiffness_z. k_fri, d_fri and f_fri
- * are expressed in the end-effector frame (CartesianImpedancePoint).
+ * Along the z axis of the end-effector frame the probe is force controlled, as in linear_traj_node_Luca:
+ * f_fri.force.z = ~contact_force [N] (ramped up over ~force_ramp_time from the first target) and the stiffness on
+ * that axis is ~stiffness_z; probe_interface sets the commanded position on that axis to the measured one (no
+ * spring) for every command with a non-zero f_fri.force.z. k_fri, d_fri and f_fri are expressed in the end-effector
+ * frame (CartesianImpedancePoint), passed through unchanged by probe_interface.
  *
  * Run = process: start the node to run, Ctrl+C to stop. The node holds (measured pose, no contact force, z position
  * controlled again) on Ctrl+C, and holds then exits (code 1) on a stop condition: no target for ~target_timeout (the
  * publisher stopped, crashed or hangs, or it gets no image), a pose older than ~pose_timeout, or a measured travel
- * of more than ~max_z_travel along the force controlled axis since the first target (contact lost: nothing else
- * stops the probe under the contact force). That travel is the sum of the measured displacements along the z axis
- * of the end effector at the time of each: a scan across a curved surface with the probe kept normal to it adds
- * none. The workspace check on the targets themselves is made by their publisher. With ~dry_run the commands are
+ * of more than ~max_z_travel along the image depth (y of the probe frame, ~ the force controlled z of the end
+ * effector) since the first target (contact lost: nothing else stops the probe under the contact force). That travel
+ * is the sum of the measured displacements along the image depth at the time of each: a scan across a curved surface
+ * with the probe kept normal to it adds none. The workspace check on the targets themselves is made by their publisher. With ~dry_run the commands are
  * only published on ~/command_preview, not to the controller.
  *
- * Topic in  : ~pose_topic    (default /cartesian_position/pose/end_effector, lwr_controllers/PoseRPYStamped)
- * Topic in  : ~target_topic  (default /policy/target, geometry_msgs/PoseStamped, lwr_7_link in the base frame)
- * Topic out : ~command_topic (default /lwr/cartesian_impedance_controller/command, CartesianImpedancePoint)
- * Topic out : ~/command_preview (geometry_msgs/PoseStamped)
+ * Topic in  : ~pose_topic    (default /probe/pose, geometry_msgs/PoseStamped, probe frame in the base frame)
+ * Topic in  : ~target_topic  (default /policy/target, geometry_msgs/PoseStamped, probe frame in the base frame)
+ * Topic out : ~impedance_command_topic (default /probe_impedance_controller/impedance/command,
+ *             CartesianImpedancePoint, x_fri unused)
+ * Topic out : ~pose_command_topic (default /probe_impedance_controller/pose/command, geometry_msgs/PoseStamped, probe
+ *             frame)
+ * Topic out : ~/command_preview (geometry_msgs/PoseStamped, probe frame)
  *
  * Single-threaded: the timer and the callbacks never run at the same time, so no command is published after the hold.
  */
@@ -53,8 +60,8 @@
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "lwr_controllers/msg/cartesian_impedance_point.hpp"
-#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "tf2_eigen/tf2_eigen.hpp"
 
 namespace {
 
@@ -65,32 +72,19 @@ struct Pose {
     Eigen::Quaterniond q = Eigen::Quaterniond::Identity();
 };
 
-Pose pose_from_rpy(const lwr_controllers::msg::PoseRPY &msg) {
-    Pose pose;
-    pose.p = Eigen::Vector3d(msg.position.x, msg.position.y, msg.position.z);
-    pose.q = Eigen::Quaterniond(Eigen::AngleAxisd(msg.orientation.yaw, Eigen::Vector3d::UnitZ())
-                              * Eigen::AngleAxisd(msg.orientation.pitch, Eigen::Vector3d::UnitY())
-                              * Eigen::AngleAxisd(msg.orientation.roll, Eigen::Vector3d::UnitX())).normalized();
-    return pose;
-}
-
+// geometry_msgs <-> Eigen with tf2_eigen
 Pose pose_from_msg(const geometry_msgs::msg::Pose &msg) {
     Pose pose;
-    pose.p = Eigen::Vector3d(msg.position.x, msg.position.y, msg.position.z);
-    pose.q = Eigen::Quaterniond(msg.orientation.w, msg.orientation.x, msg.orientation.y, msg.orientation.z);
+    tf2::fromMsg(msg.position, pose.p);
+    tf2::fromMsg(msg.orientation, pose.q);
     pose.q.normalize();
     return pose;
 }
 
 geometry_msgs::msg::Pose pose_to_msg(const Pose &pose) {
     geometry_msgs::msg::Pose msg;
-    msg.position.x = pose.p.x();
-    msg.position.y = pose.p.y();
-    msg.position.z = pose.p.z();
-    msg.orientation.x = pose.q.x();
-    msg.orientation.y = pose.q.y();
-    msg.orientation.z = pose.q.z();
-    msg.orientation.w = pose.q.w();
+    msg.position = tf2::toMsg(pose.p);
+    msg.orientation = tf2::toMsg(pose.q);
     return msg;
 }
 
@@ -119,17 +113,19 @@ double seconds(const rclcpp::Time &earlier, const rclcpp::Time &later) { return 
 class TrajectoryInterpolationNode : public rclcpp::Node {
 public:
     TrajectoryInterpolationNode() : rclcpp::Node("trajectory_interpolation") {
-        const auto pose_topic = declare_parameter<std::string>("pose_topic", "/cartesian_position/pose/end_effector");
+        const auto pose_topic = declare_parameter<std::string>("pose_topic", "/probe/pose");
         const auto target_topic = declare_parameter<std::string>("target_topic", "/policy/target");
-        const auto command_topic =
-            declare_parameter<std::string>("command_topic", "/lwr/cartesian_impedance_controller/command");
+        const auto impedance_command_topic = declare_parameter<std::string>(
+            "impedance_command_topic", "/probe_impedance_controller/impedance/command");
+        const auto pose_command_topic =
+            declare_parameter<std::string>("pose_command_topic", "/probe_impedance_controller/pose/command");
 
         // Impedance of the commands, defaults of ee_incremental_impedance_node
         stiffness_linear_ = declare_parameter("stiffness_linear", 4500.0);    // [N/m]
         stiffness_angular_ = declare_parameter("stiffness_angular", 250.0);   // [Nm/rad]
         damping_ = declare_parameter("damping", 0.8);                         // normalized damping ratio
         // Force control along the z axis of the end-effector frame, positive along +z as in linear_traj_node_Luca
-        contact_force_ = declare_parameter("contact_force", 0.6);             // [N]
+        contact_force_ = declare_parameter("contact_force", 1.5);             // [N]
         force_ramp_time_ = declare_parameter("force_ramp_time", 2.0);         // [s] from 0 to contact_force
         stiffness_z_ = declare_parameter("stiffness_z", 20.0);               // [N/m] on the force controlled axis
         const double max_contact_force = declare_parameter("max_contact_force", 15.0);  // [N] refused above
@@ -137,7 +133,7 @@ public:
             throw std::invalid_argument("|contact_force| > max_contact_force");
         if (force_ramp_time_ < 0.0 || stiffness_z_ < 0.0)
             throw std::invalid_argument("force_ramp_time and stiffness_z must be >= 0");
-        // [m] measured travel along z of the end effector since the first target before holding (contact lost)
+        // [m] measured travel along the image depth since the first target before holding (contact lost)
         max_z_travel_ = declare_parameter("max_z_travel", 0.03);
         if (max_z_travel_ <= 0.0) throw std::invalid_argument("max_z_travel must be > 0");
 
@@ -151,22 +147,23 @@ public:
         if (command_rate_ <= 0.0 || target_timeout_ <= 0.0)
             throw std::invalid_argument("command_rate and target_timeout must be > 0");
 
-        pose_sub_ = create_subscription<lwr_controllers::msg::PoseRPYStamped>(
-            pose_topic, 10, [this](lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr msg) { on_pose(*msg); });
+        pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
+            pose_topic, 10, [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) { on_pose(*msg); });
         target_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
             target_topic, 10, [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) { on_target(*msg); });
-        command_pub_ = create_publisher<lwr_controllers::msg::CartesianImpedancePoint>(command_topic, 10);
+        impedance_pub_ =
+            create_publisher<lwr_controllers::msg::CartesianImpedancePoint>(impedance_command_topic, 10);
+        pose_command_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>(pose_command_topic, 10);
         preview_pub_ = create_publisher<geometry_msgs::msg::PoseStamped>("~/command_preview", 10);
 
         // On the node clock, as the stamps (simulation time with use_sim_time)
         timer_ = rclcpp::create_timer(this, get_clock(), rclcpp::Duration::from_seconds(1.0 / command_rate_),
                                       [this]() { command_step(); });
         if (contact_force_ == 0.0)
-            RCLCPP_WARN(get_logger(), "contact_force is 0: the z axis of the end effector is free, nothing presses "
-                                      "the probe");
+            RCLCPP_WARN(get_logger(), "contact_force is 0: nothing presses the probe along z of the end effector");
         RCLCPP_INFO(get_logger(), "Waiting for the first target on %s (%s, contact force %.1f N)",
                     target_topic.c_str(),
-                    dry_run_ ? "DRY RUN, nothing is sent to the controller" : ("commands on " + command_topic).c_str(),
+                    dry_run_ ? "DRY RUN, nothing is sent to the controller" : ("commands on " + pose_command_topic).c_str(),
                     contact_force_);
     }
 
@@ -189,11 +186,14 @@ private:
         rclcpp::Time last_target_arrival;
         rclcpp::Time last_target_stamp;  // header stamp (capture time of the frame)
         Pose last_pose;         // measured pose of the last command step
-        double z_travel = 0.0;  // [m] measured travel along z of the end effector since the first target
+        double z_travel = 0.0;  // [m] measured travel along the image depth since the first target
     };
 
-    void on_pose(const lwr_controllers::msg::PoseRPYStamped &msg) {
-        pose_ = pose_from_rpy(msg.pose);
+    void on_pose(const geometry_msgs::msg::PoseStamped &msg) {
+        const auto &o = msg.pose.orientation;
+        const double qnorm = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z + o.w * o.w);
+        if (!std::isfinite(qnorm) || qnorm < 1e-9) return;
+        pose_ = pose_from_msg(msg.pose);
         pose_arrival_ = now();
     }
 
@@ -208,7 +208,7 @@ private:
         const Pose target = pose_from_msg(msg.pose);
         if (state_ == State::waiting) {
             if (!pose_fresh(t)) {
-                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Target ignored: no recent end-effector pose");
+                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Target ignored: no recent probe pose");
                 return;
             }
             // From the measured pose, at the velocity limits
@@ -233,21 +233,21 @@ private:
         Segment &s = *run_;
         const auto t = now();
         if (!pose_fresh(t)) {
-            hold("no recent end-effector pose");
+            hold("no recent probe pose");
             return;
         }
         if (seconds(s.last_target_arrival, t) > target_timeout_) {
             hold("no target for " + std::to_string(seconds(s.last_target_arrival, t)) + " s (> target_timeout)");
             return;
         }
-        // z of the end effector is force controlled: a measured travel along it beyond max_z_travel means the
-        // contact was lost
+        // The image depth (~ z of the end effector) is force controlled: a measured travel along it beyond
+        // max_z_travel means the contact was lost
         const Pose &measured = *pose_;
-        s.z_travel += (measured.q * Eigen::Vector3d::UnitZ()).dot(measured.p - s.last_pose.p);
+        s.z_travel += (measured.q * Eigen::Vector3d::UnitY()).dot(measured.p - s.last_pose.p);
         s.last_pose = measured;
         if (std::abs(s.z_travel) > max_z_travel_) {
             hold("measured pose moved " + std::to_string(s.z_travel * 1000.0)
-                 + " mm along z of the end effector (> max_z_travel)");
+                 + " mm along the image depth (> max_z_travel)");
             return;
         }
         // Along the segment at the speed that reaches the target in one frame period (no move-and-wait staircase at
@@ -268,22 +268,22 @@ private:
         if (state_ != State::running) return;
         state_ = State::holding;
         // Where the robot is, so the impedance does not pull towards the last target; the contact force is
-        // released and z is position controlled again
-        if (pose_.has_value()) publish_command(*pose_, std::nullopt);
+        // released and z of the end effector is position controlled again
+        if (pose_.has_value()) {
+            const Pose hold_pose = *pose_;
+            publish_command(hold_pose, std::nullopt);
+            // Again: the two command topics are not ordered with each other, the last pose must carry the released
+            // force
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            publish_command(hold_pose, std::nullopt);
+        }
         RCLCPP_WARN(get_logger(), "Holding the measured pose: %s. Start the node again to run", reason.c_str());
     }
 
-    // pose: commanded lwr_7_link pose in the base frame. contact_force: force [N] along z of the end effector, that
-    // axis force controlled; nullopt: position control on all axes
-    void publish_command(Pose pose, std::optional<double> contact_force) {
-        if (contact_force && pose_.has_value()) {
-            // Commanded pose in the measured end-effector frame, its z there replaced by the measured one (0): no
-            // spring along that axis, only the commanded force
-            const Pose &measured = *pose_;
-            Eigen::Vector3d in_measured = measured.q.conjugate() * (pose.p - measured.p);
-            in_measured.z() = 0.0;
-            pose.p = measured.p + measured.q * in_measured;
-        }
+    // pose: commanded probe pose in the base frame. contact_force: force [N] along z of the end effector, that axis
+    // force controlled (probe_interface sets the commanded position along it to the measured one when the force is
+    // not 0); nullopt: position control on all axes
+    void publish_command(const Pose &pose, std::optional<double> contact_force) {
         geometry_msgs::msg::PoseStamped preview;
         preview.header.stamp = now();
         preview.header.frame_id = BASE_FRAME;
@@ -291,9 +291,9 @@ private:
         preview_pub_->publish(preview);
         if (dry_run_) return;
 
-        lwr_controllers::msg::CartesianImpedancePoint msg;
+        // Impedance first: probe_interface applies it with the next pose command
+        lwr_controllers::msg::CartesianImpedancePoint msg;  // x_fri unused
         msg.header = preview.header;
-        msg.x_fri = preview.pose;
         msg.k_fri.x = msg.k_fri.y = msg.k_fri.z = stiffness_linear_;
         msg.k_fri.rx = msg.k_fri.ry = msg.k_fri.rz = stiffness_angular_;
         msg.d_fri.x = msg.d_fri.y = msg.d_fri.z = damping_;
@@ -303,7 +303,8 @@ private:
             msg.k_fri.z = stiffness_z_;
             msg.f_fri.force.z = *contact_force;
         }
-        command_pub_->publish(msg);
+        impedance_pub_->publish(msg);
+        pose_command_pub_->publish(preview);
     }
 
     double stiffness_linear_, stiffness_angular_, damping_;
@@ -316,9 +317,10 @@ private:
     std::optional<rclcpp::Time> pose_arrival_;
     std::optional<Segment> run_;
 
-    rclcpp::Subscription<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pose_sub_;
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr pose_sub_;
     rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr target_sub_;
-    rclcpp::Publisher<lwr_controllers::msg::CartesianImpedancePoint>::SharedPtr command_pub_;
+    rclcpp::Publisher<lwr_controllers::msg::CartesianImpedancePoint>::SharedPtr impedance_pub_;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pose_command_pub_;
     rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr preview_pub_;
     rclcpp::TimerBase::SharedPtr timer_;
 };

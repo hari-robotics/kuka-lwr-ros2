@@ -18,11 +18,17 @@
   <depend>kdl_parser</depend>
   <depend>orocos_kdl_vendor</depend>
   <depend>urdf</depend>
+  <depend>tf2_eigen</depend>
   <depend>eigen</depend>
   <depend>libopencv-dev</depend>
   <!-- scripts/drag_demonstration.py -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <!-- scripts/teleop_demonstration.py -->
+  <exec_depend>tf_transformations</exec_depend>
+  <!-- probe_interface node (/probe/pose, /probe_impedance_controller/{impedance,pose}/command): teleop_demonstration.py, trajectory_interpolation_node -->
+  <exec_depend>ultrasound_calibration</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>
