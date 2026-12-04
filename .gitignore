@@ -32,9 +32,13 @@ ament_cmake_*/
 *.exe
 *.out
 
-# Python bytecode
+# Python bytecode and tool caches
 __pycache__/
 *.py[cod]
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.ipynb_checkpoints/
 
 # Editors / language servers
 .vscode/
