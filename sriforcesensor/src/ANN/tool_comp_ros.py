@@ -11,17 +11,17 @@ import numpy as np
 import threading
 import rclpy
 from rclpy.duration import Duration
-from lwr_controllers.msg import PoseRPY
+from lwr_controllers.msg import PoseRPYStamped, RPY
 from geometry_msgs.msg import Twist, Wrench
 import pickle
 
-euler  = PoseRPY()
+euler  = RPY()
 force_sensor = Twist()
 force_calib = Wrench()
 
 def get_euler(msg):
     global euler
-    euler = msg.orientation
+    euler = msg.pose.orientation
 def get_force(msg):
     global force_sensor
     force_sensor = msg
@@ -32,7 +32,7 @@ def main():
     # ROS 2: no anonymous node names (ROS 1 anonymous=True appended a random suffix)
     rclpy.init()
     node = rclpy.create_node('tool_compensation')
-    node.create_subscription(PoseRPY,'/cartesian_position/pose/end_effector',get_euler,10)
+    node.create_subscription(PoseRPYStamped,'/cartesian_position/pose/end_effector',get_euler,10)
     node.create_subscription(Twist,'/Force',get_force,10)
     force_pub = node.create_publisher(Wrench,'/Force_calibrated',10)
     # rclpy Rate needs the node spun in another thread; the loop below stays as in ROS 1

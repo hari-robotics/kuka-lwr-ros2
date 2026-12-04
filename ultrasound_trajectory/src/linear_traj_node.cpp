@@ -14,7 +14,7 @@
 #include "std_msgs/msg/bool.hpp"
 //	kuka-lwr Controllers Msgs
 #include "lwr_controllers/msg/arm_state.hpp"
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "lwr_controllers/msg/cartesian_impedance_point.hpp"
 //	Header Files
 #include "../include/ultrasound_trajectory/smooth_traj.h"
@@ -80,7 +80,7 @@ public:
 	UltrasoundTrajNode(){
 		
 		sub_ft = nh->create_subscription<lwr_controllers::msg::ArmState>("/lwr/arm_state_controller/arm_state", 10, std::bind(&UltrasoundTrajNode::callback_ft, this, std::placeholders::_1));
-		sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPY>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
+		sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
 		sub_force_calib = nh->create_subscription<geometry_msgs::msg::Wrench>("/Force", 10, std::bind(&UltrasoundTrajNode::callback_force, this, std::placeholders::_1));
 		pub_command = nh->create_publisher<lwr_controllers::msg::CartesianImpedancePoint>("/lwr/cartesian_impedance_controller/command", 10);
 		pub_PID = nh->create_publisher<std_msgs::msg::Bool>("/enable_PID", 10);
@@ -113,14 +113,14 @@ public:
 		F_z = force_msg -> force.z;
 	}
 
-	void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  pose_msg) {	
+	void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  pose_msg) {	
 //		Subscribe to current ee position, orientation (from cartesian_position_node)
-		ee_position_x = pose_msg->position.x;
-		ee_position_y = pose_msg->position.y;
-		ee_position_z = pose_msg->position.z;
-		roll = pose_msg->orientation.roll;
-		pitch = pose_msg->orientation.pitch;
-		yaw = pose_msg->orientation.yaw;
+		ee_position_x = pose_msg->pose.position.x;
+		ee_position_y = pose_msg->pose.position.y;
+		ee_position_z = pose_msg->pose.position.z;
+		roll = pose_msg->pose.orientation.roll;
+		pitch = pose_msg->pose.orientation.pitch;
+		yaw = pose_msg->pose.orientation.yaw;
 		
 //		Convert RPY to quaternion XYZW
 		q_x = (sin(roll*0.5) * cos(pitch*0.5) * cos(yaw*0.5)) - (cos(roll*0.5) * sin(pitch*0.5) * sin(yaw*0.5));

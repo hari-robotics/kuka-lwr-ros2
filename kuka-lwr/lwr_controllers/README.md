@@ -49,13 +49,13 @@ Once the planning environment has loaded, commands can be sent to any joint in a
 - One Task Inverse Kinematics Controller: 
 
   - Full pose (note the IDs)
-`rostopic pub -1  /lwr/one_task_inverse_kinematics/command lwr_controllers/PoseRPY '{id: 0, position: {x: -0.4, y: 0.3, z: 1.5}, orientation: {roll: 0.1, pitch: 0.2, yaw: 0.0}}'`
+`ros2 topic pub --once /lwr/one_task_inverse_kinematics/command lwr_controllers/msg/PoseRPYStamped '{pose: {id: 0, position: {x: -0.4, y: 0.3, z: 1.5}, orientation: {roll: 0.1, pitch: 0.2, yaw: 0.0}}}'`
 
   - Position only
-`rostopic pub -1  /lwr/one_task_inverse_kinematics/command lwr_controllers/PoseRPY '{id: 1, position: {x: -0.4, y: 0.3, z: 1.5}}'`
+`ros2 topic pub --once /lwr/one_task_inverse_kinematics/command lwr_controllers/msg/PoseRPYStamped '{pose: {id: 1, position: {x: -0.4, y: 0.3, z: 1.5}}}'`
 
   - Orientation only
-`rostopic pub -1  /lwr/one_task_inverse_kinematics/command lwr_controllers/PoseRPY '{id: 2, orientation: {roll: 0.1, pitch: 0.2, yaw: 0.0}}'`
+`ros2 topic pub --once /lwr/one_task_inverse_kinematics/command lwr_controllers/msg/PoseRPYStamped '{pose: {id: 2, orientation: {roll: 0.1, pitch: 0.2, yaw: 0.0}}}'`
 
   - PID Gains setting
 `rosrun rqt_reconfigure rqt_reconfigure`

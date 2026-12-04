@@ -15,8 +15,8 @@
  * Topic in  : ~cancel        (std_msgs/Empty)
  * Topic in  : ~fault_reset   (std_msgs/Empty)
  * Topic in  : joint_state_topic (sensor_msgs/JointState), default /joint_states
- * Topic in  : cross_check_pose_topic (lwr_controllers/PoseRPY), diagnostic only
- * Topic out : legacy_command_topic (lwr_controllers/PoseRPY), id=0 always
+ * Topic in  : cross_check_pose_topic (lwr_controllers/PoseRPYStamped), diagnostic only
+ * Topic out : legacy_command_topic (lwr_controllers/PoseRPYStamped), id=0 always
  *             default /lwr/one_task_inverse_kinematics/command
  * Topic out : ~status        (std_msgs/String)
  *
@@ -37,7 +37,7 @@
 #include "rclcpp/rclcpp.hpp"
 
 #include <geometry_msgs/msg/twist.hpp>
-#include <lwr_controllers/msg/pose_rpy.hpp>
+#include <lwr_controllers/msg/pose_rpy_stamped.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -84,10 +84,10 @@ public:
         // ROS 2: JointStateMapper stamps samples with the node (ROS) clock, as nh_->now()
         joint_mapper_.setClock(nh_->get_clock());
 
-        pub_legacy_ = nh_->create_publisher<lwr_controllers::msg::PoseRPY>(legacy_command_topic_, 1);
+        pub_legacy_ = nh_->create_publisher<lwr_controllers::msg::PoseRPYStamped>(legacy_command_topic_, 1);
         pub_status_ = nh_->create_publisher<std_msgs::msg::String>("~/status", 1);
 
-        pose_pub_.reset(new trm::LegacyPosePublisher(pub_legacy_, monitor_only_));
+        pose_pub_.reset(new trm::LegacyPosePublisher(pub_legacy_, nh_->get_clock(), monitor_only_));
         diagnostics_.reset(new trm::Diagnostics(pub_status_));
         state_machine_.reset(new trm::MotionStateMachine(joint_mapper_, ik_gate_, *pose_pub_,
                                                            *diagnostics_, limits_));
@@ -99,7 +99,7 @@ public:
         sub_reset_ = nh_->create_subscription<std_msgs::msg::Empty>("~/fault_reset", 1, std::bind(&TrmNode::onFaultReset, this, std::placeholders::_1));
         if (enable_pose_crosscheck_) {
             sub_cross_check_ =
-                nh_->create_subscription<lwr_controllers::msg::PoseRPY>(cross_check_pose_topic_, 10, std::bind(&TrmNode::onCrossCheckPose, this, std::placeholders::_1));
+                nh_->create_subscription<lwr_controllers::msg::PoseRPYStamped>(cross_check_pose_topic_, 10, std::bind(&TrmNode::onCrossCheckPose, this, std::placeholders::_1));
         }
 
         // ROS 1 ros::Timer runs on ROS time: timers on the node clock
@@ -261,7 +261,7 @@ private:
     void onCancel(const std_msgs::msg::Empty::ConstSharedPtr ) { state_machine_->cancel(); }
     void onFaultReset(const std_msgs::msg::Empty::ConstSharedPtr ) { state_machine_->reset(); }
 
-    void onCrossCheckPose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  msg) {
+    void onCrossCheckPose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  msg) {
         last_cross_check_ = *msg;
         have_cross_check_ = true;
     }
@@ -285,8 +285,8 @@ private:
         if (!joint_mapper_.snapshot(q, stamp)) return;
 
         const KDL::Frame T_ours = ik_gate_.fk(q);
-        const KDL::Vector p_theirs(last_cross_check_.position.x, last_cross_check_.position.y,
-                                    last_cross_check_.position.z);
+        const KDL::Vector p_theirs(last_cross_check_.pose.position.x, last_cross_check_.pose.position.y,
+                                    last_cross_check_.pose.position.z);
         const double pos_diff = (T_ours.p - p_theirs).Norm();
 
         constexpr double kCrossCheckPosTolerance = 0.01;  // 1 cm, diagnostic only
@@ -314,12 +314,12 @@ private:
     std::unique_ptr<trm::Diagnostics> diagnostics_;
     std::unique_ptr<trm::MotionStateMachine> state_machine_;
 
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_legacy_;
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_legacy_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pub_status_;
     rclcpp::SubscriptionBase::SharedPtr sub_joint_states_, sub_move_, sub_cancel_, sub_reset_, sub_cross_check_;
     rclcpp::TimerBase::SharedPtr timer_, diag_timer_;
 
-    lwr_controllers::msg::PoseRPY last_cross_check_;
+    lwr_controllers::msg::PoseRPYStamped last_cross_check_;
     bool have_cross_check_ = false;
 
     bool ok_ = false;

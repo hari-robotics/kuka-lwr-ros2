@@ -1,5 +1,5 @@
 #include <rclcpp/rclcpp.hpp>
-#include <lwr_controllers/msg/pose_rpy.hpp>
+#include <lwr_controllers/msg/pose_rpy_stamped.hpp>
 #include <kdl/tree.hpp>
 #include <Eigen/Dense>
 #include <tf2_ros/buffer.h>
@@ -9,10 +9,10 @@
 
 #define PI 3.141592653
 
-rclcpp::Subscription<lwr_controllers::msg::PoseRPY>::SharedPtr sub_terminal;
+rclcpp::Subscription<lwr_controllers::msg::PoseRPYStamped>::SharedPtr sub_terminal;
 
-rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_right;
-rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_left;
+rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_right;
+rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_left;
 
 Eigen::Matrix<double,3,1> p_global_r, p_global_l, p_right, p_left;
 
@@ -52,8 +52,8 @@ Eigen::Matrix<double,4,1> rot_quat(Eigen::Matrix<double,3,3> r) {
 	return temp;
 }
 
-void gposeCallback(const lwr_controllers::msg::PoseRPY::ConstSharedPtr& msg) {
-	KDL::Rotation rot_msg = KDL::Rotation::EulerZYX(msg->orientation.yaw, msg->orientation.pitch, msg->orientation.roll);
+void gposeCallback(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr& msg) {
+	KDL::Rotation rot_msg = KDL::Rotation::EulerZYX(msg->pose.orientation.yaw, msg->pose.orientation.pitch, msg->pose.orientation.roll);
 	double t1,t2,t3,t4;
 	rot_msg.GetQuaternion(t1,t2,t3,t4);
 	Eigen::Matrix<double,3,3> rot_msg_mat;
@@ -64,13 +64,13 @@ void gposeCallback(const lwr_controllers::msg::PoseRPY::ConstSharedPtr& msg) {
 	vec_l << 0, -L/2, 0;
 	p_global_r = rot_msg_mat*vec_r;
 	p_global_l = rot_msg_mat*vec_l;
-	p_global_r << msg->position.x + p_global_r(0), msg->position.y + p_global_r(1), msg->position.z + p_global_r(2);
-	p_global_l << msg->position.x + p_global_l(0), msg->position.y + p_global_l(1), msg->position.z + p_global_l(2);
+	p_global_r << msg->pose.position.x + p_global_r(0), msg->pose.position.y + p_global_r(1), msg->pose.position.z + p_global_r(2);
+	p_global_l << msg->pose.position.x + p_global_l(0), msg->pose.position.y + p_global_l(1), msg->pose.position.z + p_global_l(2);
 	
 	p_right = rot_right*p_global_r + pos_right;
 	p_left = rot_left*p_global_l + pos_left;
 	
-	KDL::Rotation rot_glob = KDL::Rotation::EulerZYX(msg->orientation.yaw,msg->orientation.pitch,msg->orientation.roll);
+	KDL::Rotation rot_glob = KDL::Rotation::EulerZYX(msg->pose.orientation.yaw,msg->pose.orientation.pitch,msg->pose.orientation.roll);
 	KDL::Rotation rot_des_r_kdl = rot_glob;
 	rot_des_r_kdl.DoRotX(PI/2);
 	KDL::Rotation rot_des_l_kdl = rot_glob;
@@ -92,22 +92,23 @@ void gposeCallback(const lwr_controllers::msg::PoseRPY::ConstSharedPtr& msg) {
 	KDL::Rotation q_r = KDL::Rotation::Quaternion(r(0),r(1),r(2),r(3));
 	KDL::Rotation q_l = KDL::Rotation::Quaternion(l(0),l(1),l(2),l(3));
 	
-	lwr_controllers::msg::PoseRPY msg_right;
-	lwr_controllers::msg::PoseRPY msg_left;
+	lwr_controllers::msg::PoseRPYStamped msg_right;
+	lwr_controllers::msg::PoseRPYStamped msg_left;
 	
-	q_r.GetEulerZYX(msg_right.orientation.yaw, msg_right.orientation.pitch, msg_right.orientation.roll);
-	q_l.GetEulerZYX(msg_left.orientation.yaw, msg_left.orientation.pitch, msg_left.orientation.roll);
+	q_r.GetEulerZYX(msg_right.pose.orientation.yaw, msg_right.pose.orientation.pitch, msg_right.pose.orientation.roll);
+	q_l.GetEulerZYX(msg_left.pose.orientation.yaw, msg_left.pose.orientation.pitch, msg_left.pose.orientation.roll);
 	
-	msg_left.id = 0;
-	msg_left.position.x = p_left(0);
-	msg_left.position.y = p_left(1);
-	msg_left.position.z = p_left(2);
+	msg_left.pose.id = 0;
+	msg_left.pose.position.x = p_left(0);
+	msg_left.pose.position.y = p_left(1);
+	msg_left.pose.position.z = p_left(2);
 	
-	msg_right.id = 0;
-	msg_right.position.x = p_right(0);
-	msg_right.position.y = p_right(1);
-	msg_right.position.z = p_right(2);
+	msg_right.pose.id = 0;
+	msg_right.pose.position.x = p_right(0);
+	msg_right.pose.position.y = p_right(1);
+	msg_right.pose.position.z = p_right(2);
 	
+	msg_right.header.stamp = msg_left.header.stamp = msg->header.stamp;
 	pub_right->publish(msg_right);
 	pub_left->publish(msg_left);
 }
@@ -128,9 +129,9 @@ int main(int argc, char **argv) {
     auto left=tf2::transformToEigen(transform_left);
     rot_right=right.rotation();rot_left=left.rotation();
     pos_right=right.translation();pos_left=left.translation();
-    sub_terminal=node->create_subscription<lwr_controllers::msg::PoseRPY>("/global_pose",30,gposeCallback);
-    pub_right=node->create_publisher<lwr_controllers::msg::PoseRPY>("/right_arm/joint_impedance_controller/command",30);
-    pub_left=node->create_publisher<lwr_controllers::msg::PoseRPY>("/left_arm/joint_impedance_controller/command",30);
+    sub_terminal=node->create_subscription<lwr_controllers::msg::PoseRPYStamped>("/global_pose",30,gposeCallback);
+    pub_right=node->create_publisher<lwr_controllers::msg::PoseRPYStamped>("/right_arm/joint_impedance_controller/command",30);
+    pub_left=node->create_publisher<lwr_controllers::msg::PoseRPYStamped>("/left_arm/joint_impedance_controller/command",30);
     rclcpp::spin(node);
     rclcpp::shutdown();
     return 0;

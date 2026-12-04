@@ -124,10 +124,8 @@ rostopic info /lwr/cartesian_impedance_controller/command
 In one terminal, stub the current pose so the node can initialize:
 
 ```bash
-rostopic pub -r 50 /cartesian_position/pose/end_effector lwr_controllers/PoseRPY \
-  "id: 0
-   position: {x: 0.5, y: 0.0, z: 0.3}
-   orientation: {roll: 0.0, pitch: 0.0, yaw: 0.0}"
+ros2 topic pub -r 50 /cartesian_position/pose/end_effector lwr_controllers/msg/PoseRPYStamped \
+  "{pose: {id: 0, position: {x: 0.5, y: 0.0, z: 0.3}, orientation: {roll: 0.0, pitch: 0.0, yaw: 0.0}}}"
 ```
 
 In a second terminal, start the node and watch its output:

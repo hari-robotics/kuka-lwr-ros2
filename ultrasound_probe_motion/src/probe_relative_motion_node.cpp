@@ -23,8 +23,8 @@
  *      EE-frame deltas.
  *
  * Topic in  : <action_topic>   (geometry_msgs/Twist)  -- default /probe_action
- * Topic in  : <ee_pose_topic>  (lwr_controllers/PoseRPY) -- default /cartesian_position/pose/end_effector
- * Topic out : <command_topic>  (lwr_controllers/PoseRPY) -- default /lwr/one_task_inverse_kinematics/command
+ * Topic in  : <ee_pose_topic>  (lwr_controllers/PoseRPYStamped) -- default /cartesian_position/pose/end_effector
+ * Topic out : <command_topic>  (lwr_controllers/PoseRPYStamped) -- default /lwr/one_task_inverse_kinematics/command
  *
  * SAFETY: <command_topic> is a shared legacy interface. Do not run this
  * node at the same time as ultrasound_trajectory's ee_incremental_motion,
@@ -36,7 +36,7 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 //  kuka-lwr Controllers Msgs
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "ultrasound_probe_motion/action/probe_step.hpp"
 #include "ultrasound_probe_motion/quintic_duration.h"
 //  Eigen lib
@@ -58,9 +58,9 @@ private:
     rclcpp::SubscriptionBase::SharedPtr sub_action_;          // incoming 6-DoF probe-frame action
     rclcpp::SubscriptionBase::SharedPtr sub_recovery_action_; // optional slower recovery channel
 
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr  pub_command_; // pose command to controller
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr  pub_command_; // pose command to controller
 
-    lwr_controllers::msg::PoseRPY command_msg_;
+    lwr_controllers::msg::PoseRPYStamped command_msg_;
 
     // ── calibration: flange frame E -> probe frame P, fixed for node lifetime ──
     Eigen::Matrix3d R_E_P_;   // Rot_z(theta)
@@ -165,7 +165,7 @@ public:
         load_duration("recovery_step_duration", recovery_T_);
         loadActionLimits();
 
-        sub_pose_   = nh_->create_subscription<lwr_controllers::msg::PoseRPY>(ee_pose_topic, 10,
+        sub_pose_   = nh_->create_subscription<lwr_controllers::msg::PoseRPYStamped>(ee_pose_topic, 10,
                                     std::bind(&ProbeRelativeMotionNode::callback_pose, this, std::placeholders::_1));
         sub_action_ = nh_->create_subscription<geometry_msgs::msg::Twist>(action_topic, 1,
                                     std::bind(&ProbeRelativeMotionNode::callback_action, this, std::placeholders::_1));
@@ -176,7 +176,7 @@ public:
                      recovery_action_topic.c_str(), recovery_T_);
         }
 
-        pub_command_ = nh_->create_publisher<lwr_controllers::msg::PoseRPY>(command_topic, 10);
+        pub_command_ = nh_->create_publisher<lwr_controllers::msg::PoseRPYStamped>(command_topic, 10);
         // ROS 2: the ROS 1 goal callback is split into handle_goal (accept/reject) and
         // handle_accepted (start the step); the server starts when it is created
         step_server_ = rclcpp_action::create_server<ProbeStep>(
@@ -458,25 +458,25 @@ public:
     }
 
     // ── pose callback (runs at whatever rate ee_pose_topic publishes) ─────────
-    void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr pose_msg) {
+    void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr pose_msg) {
 
         // Update current EE state
-        ee_x_     = pose_msg->position.x;
-        ee_y_     = pose_msg->position.y;
-        ee_z_     = pose_msg->position.z;
-        ee_roll_  = pose_msg->orientation.roll;
-        ee_pitch_ = pose_msg->orientation.pitch;
-        ee_yaw_   = pose_msg->orientation.yaw;
+        ee_x_     = pose_msg->pose.position.x;
+        ee_y_     = pose_msg->pose.position.y;
+        ee_z_     = pose_msg->pose.position.z;
+        ee_roll_  = pose_msg->pose.orientation.roll;
+        ee_pitch_ = pose_msg->pose.orientation.pitch;
+        ee_yaw_   = pose_msg->pose.orientation.yaw;
 
         // ── initialise command_msg_ once with the robot's starting pose ───────
         if (!pose_initialized_) {
-            command_msg_.id                = 0;   // 0 = full pose (pos + orient)
-            command_msg_.position.x        = ee_x_;
-            command_msg_.position.y        = ee_y_;
-            command_msg_.position.z        = ee_z_;
-            command_msg_.orientation.roll  = ee_roll_;
-            command_msg_.orientation.pitch = ee_pitch_;
-            command_msg_.orientation.yaw   = ee_yaw_;
+            command_msg_.pose.id                = 0;   // 0 = full pose (pos + orient)
+            command_msg_.pose.position.x        = ee_x_;
+            command_msg_.pose.position.y        = ee_y_;
+            command_msg_.pose.position.z        = ee_z_;
+            command_msg_.pose.orientation.roll  = ee_roll_;
+            command_msg_.pose.orientation.pitch = ee_pitch_;
+            command_msg_.pose.orientation.yaw   = ee_yaw_;
             pose_initialized_ = true;
             RCLCPP_INFO(nh_->get_logger(), "[probe_relative_motion_node] Pose initialised. "
                      "Waiting for probe action ...");
@@ -502,20 +502,21 @@ public:
             // Same 5th-order polynomial timing law as ee_incremental_motion.cpp
             double sigma = 10.0*std::pow(rho,3) - 15.0*std::pow(rho,4) + 6.0*std::pow(rho,5);
 
-            command_msg_.position.x = xs_ + (xt_ - xs_) * sigma;
-            command_msg_.position.y = ys_ + (yt_ - ys_) * sigma;
-            command_msg_.position.z = zs_ + (zt_ - zs_) * sigma;
+            command_msg_.pose.position.x = xs_ + (xt_ - xs_) * sigma;
+            command_msg_.pose.position.y = ys_ + (yt_ - ys_) * sigma;
+            command_msg_.pose.position.z = zs_ + (zt_ - zs_) * sigma;
 
             // Orientation: slerp, not independent-Euler interpolation.
             Eigen::Quaterniond q_interp = q_start_.slerp(sigma, q_target_);
             Eigen::Matrix3d R_interp = q_interp.toRotationMatrix();
 
             // Extract ZYX Euler angles -- must match KDL::Rotation::GetRPY()
-            command_msg_.orientation.yaw   = std::atan2( R_interp(1,0), R_interp(0,0));
-            command_msg_.orientation.pitch = std::atan2(-R_interp(2,0), std::sqrt(R_interp(2,1)*R_interp(2,1)
+            command_msg_.pose.orientation.yaw   = std::atan2( R_interp(1,0), R_interp(0,0));
+            command_msg_.pose.orientation.pitch = std::atan2(-R_interp(2,0), std::sqrt(R_interp(2,1)*R_interp(2,1)
                                                                                  + R_interp(2,2)*R_interp(2,2)));
-            command_msg_.orientation.roll  = std::atan2( R_interp(2,1), R_interp(2,2));
+            command_msg_.pose.orientation.roll  = std::atan2( R_interp(2,1), R_interp(2,2));
 
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
 
             if (finished) {
@@ -527,6 +528,7 @@ public:
                          settling_ ? "waiting for measured pose" : "holding target");
             }
         } else if (settling_) {
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
             const rclcpp::Time now = nh_->now();
             const Eigen::Isometry3d error = action_probe_target_.inverse() * currentProbePose();
@@ -549,6 +551,7 @@ public:
                 finishStepGoal(false, "pose_timeout", position_error, orientation_error);
         } else {
             // Hold current target pose (no motion)
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
         }
     }

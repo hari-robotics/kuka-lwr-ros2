@@ -61,7 +61,7 @@ publishes to the legacy command topic until explicitly set `false`.
 | `~status` | `std_msgs/String` (one diagnostics line, `diagnostics_rate` Hz) | out |
 | `/joint_states` (param `joint_state_topic`) | `sensor_msgs/JointState` | in, safety-critical |
 | `/cartesian_position/pose/end_effector` (param `cross_check_pose_topic`) | `lwr_controllers/PoseRPY` | in, diagnostic only |
-| `/lwr/one_task_inverse_kinematics/command` (param `legacy_command_topic`) | `lwr_controllers/PoseRPY`, `id=0` always | out |
+| `/lwr/one_task_inverse_kinematics/command` (param `legacy_command_topic`) | `lwr_controllers/PoseRPYStamped`, `pose.id=0` always | out |
 
 Key parameters (all under the node's private namespace, see
 `ik_safety_gate.h`/`trm_types.h` for the full list and defaults):

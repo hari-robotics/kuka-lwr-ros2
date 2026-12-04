@@ -1,7 +1,7 @@
 /*
  * ultrasound_traj_cartesian_node.cpp
  *
- * Subscribes to /ee_cartesian_target (lwr_controllers/PoseRPY) for a desired
+ * Subscribes to /ee_cartesian_target (lwr_controllers/PoseRPYStamped) for a desired
  * absolute end-effector pose expressed directly in the robot BASE frame:
  *   position.x/y/z            -> target x, y, z       [metres]
  *   orientation.roll/pitch/yaw -> target roll,pitch,yaw [radians]  (ZYX)
@@ -33,16 +33,16 @@
  * one_task_inverse_kinematics controller does no Cartesian velocity
  * limiting of its own -- this is the only place that happens.
  *
- * Topic in  : /ee_cartesian_target  (lwr_controllers/PoseRPY)  -- target pose, base frame
- * Topic in  : /cartesian_position/pose/end_effector  (lwr_controllers/PoseRPY)  -- current pose
- * Topic out : /lwr/one_task_inverse_kinematics/command (lwr_controllers/PoseRPY)
+ * Topic in  : /ee_cartesian_target  (lwr_controllers/PoseRPYStamped)  -- target pose, base frame
+ * Topic in  : /cartesian_position/pose/end_effector  (lwr_controllers/PoseRPYStamped)  -- current pose
+ * Topic out : /lwr/one_task_inverse_kinematics/command (lwr_controllers/PoseRPYStamped)
  */
 
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/float64.hpp"
 //  kuka-lwr Controllers Msgs
 #include "lwr_controllers/msg/arm_state.hpp"
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 //  Header Files
 #include "../include/ultrasound_trajectory/smooth_traj.h"
 //  Eigen lib
@@ -63,10 +63,10 @@ private:
     rclcpp::SubscriptionBase::SharedPtr sub_pose;    // current EE pose
     rclcpp::SubscriptionBase::SharedPtr sub_target;  // desired absolute target pose (base frame)
 
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_command; // pose command to controller
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_command; // pose command to controller
     rclcpp::TimerBase::SharedPtr control_timer_; // fixed-rate interpolation/publish loop
 
-    lwr_controllers::msg::PoseRPY command_msg;
+    lwr_controllers::msg::PoseRPYStamped command_msg;
 
     // ── current EE state ────────────────────────────────────────────────────
     double ee_x, ee_y, ee_z;
@@ -131,10 +131,10 @@ public:
         max_total_linear_dist_ = nh->declare_parameter("max_total_linear_dist", 2.0); // 2 m -- absolute reject ceiling
         max_total_angular_dist_ = nh->declare_parameter("max_total_angular_dist", 3.0); // ~172 deg -- absolute reject ceiling
 
-        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPY>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
-        sub_target = nh->create_subscription<lwr_controllers::msg::PoseRPY>("/ee_cartesian_target", 1, std::bind(&UltrasoundTrajNode::callback_target, this, std::placeholders::_1));
+        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
+        sub_target = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>("/ee_cartesian_target", 1, std::bind(&UltrasoundTrajNode::callback_target, this, std::placeholders::_1));
 
-        pub_command = nh->create_publisher<lwr_controllers::msg::PoseRPY>("/lwr/one_task_inverse_kinematics/command", 10);
+        pub_command = nh->create_publisher<lwr_controllers::msg::PoseRPYStamped>("/lwr/one_task_inverse_kinematics/command", 10);
 
         // ROS 1 ros::Timer runs on ROS time: timer on the node clock
         control_timer_ = rclcpp::create_timer(nh, nh->get_clock(), rclcpp::Duration::from_seconds(1.0 / SubSteps),
@@ -144,24 +144,24 @@ public:
     }
 
     // ── pose callback: just track current EE state ───────────────────────────
-    void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  pose_msg) {
+    void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  pose_msg) {
 
-        ee_x     = pose_msg->position.x;
-        ee_y     = pose_msg->position.y;
-        ee_z     = pose_msg->position.z;
-        ee_roll  = pose_msg->orientation.roll;
-        ee_pitch = pose_msg->orientation.pitch;
-        ee_yaw   = pose_msg->orientation.yaw;
+        ee_x     = pose_msg->pose.position.x;
+        ee_y     = pose_msg->pose.position.y;
+        ee_z     = pose_msg->pose.position.z;
+        ee_roll  = pose_msg->pose.orientation.roll;
+        ee_pitch = pose_msg->pose.orientation.pitch;
+        ee_yaw   = pose_msg->pose.orientation.yaw;
 
         // ── initialise command_msg once with the robot's starting pose ────────
         if (!pose_initialized) {
-            command_msg.id                = 0;   // 0 = full pose (pos + orient)
-            command_msg.position.x        = ee_x;
-            command_msg.position.y        = ee_y;
-            command_msg.position.z        = ee_z;
-            command_msg.orientation.roll  = ee_roll;
-            command_msg.orientation.pitch = ee_pitch;
-            command_msg.orientation.yaw   = ee_yaw;
+            command_msg.pose.id                = 0;   // 0 = full pose (pos + orient)
+            command_msg.pose.position.x        = ee_x;
+            command_msg.pose.position.y        = ee_y;
+            command_msg.pose.position.z        = ee_z;
+            command_msg.pose.orientation.roll  = ee_roll;
+            command_msg.pose.orientation.pitch = ee_pitch;
+            command_msg.pose.orientation.yaw   = ee_yaw;
             pose_initialized = true;
             RCLCPP_INFO(nh->get_logger(), "[ultrasound_traj_cartesian_node] Pose initialised. "
                      "Waiting for /ee_cartesian_target ...");
@@ -235,7 +235,7 @@ public:
     }
 
     // ── target-pose callback ──────────────────────────────────────────────────
-    void callback_target(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  msg) {
+    void callback_target(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  msg) {
         if (!pose_initialized) {
             RCLCPP_WARN(nh->get_logger(), "[ultrasound_traj_cartesian_node] Target received before pose "
                      "is initialised — ignoring.");
@@ -253,9 +253,9 @@ public:
         double xs_msg = ee_x, ys_msg = ee_y, zs_msg = ee_z;
         Eigen::Quaterniond q_start = rpyToQuat(ee_roll, ee_pitch, ee_yaw);
 
-        double xt_msg = msg->position.x, yt_msg = msg->position.y, zt_msg = msg->position.z;
+        double xt_msg = msg->pose.position.x, yt_msg = msg->pose.position.y, zt_msg = msg->pose.position.z;
         Eigen::Quaterniond q_target =
-            rpyToQuat(msg->orientation.roll, msg->orientation.pitch, msg->orientation.yaw);
+            rpyToQuat(msg->pose.orientation.roll, msg->pose.orientation.pitch, msg->pose.orientation.yaw);
 
         double dx = xt_msg - xs_msg, dy = yt_msg - ys_msg, dz = zt_msg - zs_msg;
         double linear_dist  = std::sqrt(dx*dx + dy*dy + dz*dz);
@@ -351,9 +351,9 @@ public:
                 step_i = total_steps_;
             }
 
-            command_msg.position.x = SmoothTraj(xs, xt, T_exec_, SubSteps, step_i);
-            command_msg.position.y = SmoothTraj(ys, yt, T_exec_, SubSteps, step_i);
-            command_msg.position.z = SmoothTraj(zs, zt, T_exec_, SubSteps, step_i);
+            command_msg.pose.position.x = SmoothTraj(xs, xt, T_exec_, SubSteps, step_i);
+            command_msg.pose.position.y = SmoothTraj(ys, yt, T_exec_, SubSteps, step_i);
+            command_msg.pose.position.z = SmoothTraj(zs, zt, T_exec_, SubSteps, step_i);
 
             // Same quintic time-scaling as position, applied to slerp so
             // orientation follows the shortest path with zero end-point
@@ -361,9 +361,10 @@ public:
             double sigma = SmoothTraj(0.0, 1.0, T_exec_, SubSteps, step_i);
             sigma = std::min(1.0, std::max(0.0, sigma));
             Eigen::Quaterniond q_interp = q_start_.slerp(sigma, q_target_);
-            quatToRPY(q_interp, command_msg.orientation.roll,
-                      command_msg.orientation.pitch, command_msg.orientation.yaw);
+            quatToRPY(q_interp, command_msg.pose.orientation.roll,
+                      command_msg.pose.orientation.pitch, command_msg.pose.orientation.yaw);
 
+            command_msg.header.stamp = nh->now();
             pub_command->publish(command_msg);
 
             if (elapsed >= T_exec_) {
@@ -389,6 +390,7 @@ public:
             }
         } else {
             // Hold current target pose (no motion)
+            command_msg.header.stamp = nh->now();
             pub_command->publish(command_msg);
         }
     }

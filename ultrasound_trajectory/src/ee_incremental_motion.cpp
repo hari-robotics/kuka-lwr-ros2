@@ -10,8 +10,8 @@
  * waits for the next action.
  *
  * Topic in  : /ee_action            (geometry_msgs/Twist)
- * Topic in  : /cartesian_position/pose/end_effector  (lwr_controllers/PoseRPY)
- * Topic out : /lwr/one_task_inverse_kinematics/command (lwr_controllers/PoseRPY)
+ * Topic in  : /cartesian_position/pose/end_effector  (lwr_controllers/PoseRPYStamped)
+ * Topic out : /lwr/one_task_inverse_kinematics/command (lwr_controllers/PoseRPYStamped)
  */
 
 #include "rclcpp/rclcpp.hpp"
@@ -19,7 +19,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 //  kuka-lwr Controllers Msgs
 #include "lwr_controllers/msg/arm_state.hpp"
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 //  Eigen lib
 #include <Eigen/Core>
 #include <Eigen/Geometry>   // AngleAxisd, rotation-matrix composition
@@ -36,9 +36,9 @@ private:
     rclcpp::SubscriptionBase::SharedPtr sub_pose;    // current EE pose
     rclcpp::SubscriptionBase::SharedPtr sub_action;  // incoming 6-DoF action
 
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_command; // pose command to controller
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_command; // pose command to controller
 
-    lwr_controllers::msg::PoseRPY command_msg;
+    lwr_controllers::msg::PoseRPYStamped command_msg;
 
     // ── current EE state ────────────────────────────────────────────────────
     double ee_x, ee_y, ee_z;
@@ -82,10 +82,10 @@ public:
 
     rclcpp::Node::SharedPtr node() { return nh; }  // ROS 2: node to spin in main()
     UltrasoundTrajNode() {
-        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPY>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
+        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>("/cartesian_position/pose/end_effector", 10, std::bind(&UltrasoundTrajNode::callback_pose, this, std::placeholders::_1));
         sub_action = nh->create_subscription<geometry_msgs::msg::Twist>("/ee_action", 1, std::bind(&UltrasoundTrajNode::callback_action, this, std::placeholders::_1));
 
-        pub_command = nh->create_publisher<lwr_controllers::msg::PoseRPY>("/lwr/one_task_inverse_kinematics/command", 10);
+        pub_command = nh->create_publisher<lwr_controllers::msg::PoseRPYStamped>("/lwr/one_task_inverse_kinematics/command", 10);
 
         RCLCPP_INFO(nh->get_logger(), "[ultrasound_traj_node] Ready. Waiting for first pose...");
     }
@@ -194,25 +194,25 @@ public:
 
     // ── pose callback (runs at whatever rate /cartesian_position/pose/end_effector
     //    publishes, measured ~200 Hz — trajectory timing does not depend on this) ──
-    void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  pose_msg) {
+    void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  pose_msg) {
 
         // Update current EE state
-        ee_x     = pose_msg->position.x;
-        ee_y     = pose_msg->position.y;
-        ee_z     = pose_msg->position.z;
-        ee_roll  = pose_msg->orientation.roll;
-        ee_pitch = pose_msg->orientation.pitch;
-        ee_yaw   = pose_msg->orientation.yaw;
+        ee_x     = pose_msg->pose.position.x;
+        ee_y     = pose_msg->pose.position.y;
+        ee_z     = pose_msg->pose.position.z;
+        ee_roll  = pose_msg->pose.orientation.roll;
+        ee_pitch = pose_msg->pose.orientation.pitch;
+        ee_yaw   = pose_msg->pose.orientation.yaw;
 
         // ── initialise command_msg once with the robot's starting pose ────────
         if (!pose_initialized) {
-            command_msg.id                = 0;   // 0 = full pose (pos + orient)
-            command_msg.position.x        = ee_x;
-            command_msg.position.y        = ee_y;
-            command_msg.position.z        = ee_z;
-            command_msg.orientation.roll  = ee_roll;
-            command_msg.orientation.pitch = ee_pitch;
-            command_msg.orientation.yaw   = ee_yaw;
+            command_msg.pose.id                = 0;   // 0 = full pose (pos + orient)
+            command_msg.pose.position.x        = ee_x;
+            command_msg.pose.position.y        = ee_y;
+            command_msg.pose.position.z        = ee_z;
+            command_msg.pose.orientation.roll  = ee_roll;
+            command_msg.pose.orientation.pitch = ee_pitch;
+            command_msg.pose.orientation.yaw   = ee_yaw;
             pose_initialized = true;
             RCLCPP_INFO(nh->get_logger(), "[ultrasound_traj_node] Pose initialised. "
                      "Waiting for /ee_action ...");
@@ -245,9 +245,9 @@ public:
             // count, and shared by both position and the orientation slerp.
             double Sigma = 10.0*std::pow(Rho,3) - 15.0*std::pow(Rho,4) + 6.0*std::pow(Rho,5);
 
-            command_msg.position.x = xs + (xt - xs) * Sigma;
-            command_msg.position.y = ys + (yt - ys) * Sigma;
-            command_msg.position.z = zs + (zt - zs) * Sigma;
+            command_msg.pose.position.x = xs + (xt - xs) * Sigma;
+            command_msg.pose.position.y = ys + (yt - ys) * Sigma;
+            command_msg.pose.position.z = zs + (zt - zs) * Sigma;
 
             // Orientation: slerp along the same timing law, instead of
             // interpolating roll/pitch/yaw independently. This follows the
@@ -260,11 +260,12 @@ public:
             Eigen::Matrix3d R_interp = q_interp.toRotationMatrix();
 
             // Extract ZYX Euler angles — must match KDL::Rotation::GetRPY()
-            command_msg.orientation.yaw   = std::atan2( R_interp(1,0), R_interp(0,0));
-            command_msg.orientation.pitch = std::atan2(-R_interp(2,0), std::sqrt(R_interp(2,1)*R_interp(2,1)
+            command_msg.pose.orientation.yaw   = std::atan2( R_interp(1,0), R_interp(0,0));
+            command_msg.pose.orientation.pitch = std::atan2(-R_interp(2,0), std::sqrt(R_interp(2,1)*R_interp(2,1)
                                                                                 + R_interp(2,2)*R_interp(2,2)));
-            command_msg.orientation.roll  = std::atan2( R_interp(2,1), R_interp(2,2));
+            command_msg.pose.orientation.roll  = std::atan2( R_interp(2,1), R_interp(2,2));
 
+            command_msg.header.stamp = nh->now();
             pub_command->publish(command_msg);
 
             if (finished) {
@@ -274,6 +275,7 @@ public:
             }
         } else {
             // Hold current target pose (no motion)
+            command_msg.header.stamp = nh->now();
             pub_command->publish(command_msg);
         }
     }

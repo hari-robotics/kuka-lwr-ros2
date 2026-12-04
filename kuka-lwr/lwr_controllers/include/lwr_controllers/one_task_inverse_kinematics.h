@@ -2,7 +2,7 @@
 #define LWR_CONTROLLERS__ONE_TASK_INVERSE_KINEMATICS_H
 
 #include "KinematicChainControllerBase.h"
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 
 #include <visualization_msgs/msg/marker.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -28,7 +28,7 @@ namespace lwr_controllers
 		bool configure(lwr_controllers::NodeParameters &n);
 		void starting(const rclcpp::Time& time);
 		void update_command(const rclcpp::Time& time, const rclcpp::Duration& period);
-		void command(const lwr_controllers::msg::PoseRPY::ConstSharedPtr &msg);
+		void command(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr &msg);
 
 	private:
 		rclcpp::SubscriptionBase::SharedPtr sub_command_;

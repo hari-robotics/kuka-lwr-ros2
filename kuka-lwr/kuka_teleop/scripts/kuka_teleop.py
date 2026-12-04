@@ -5,7 +5,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 
-from lwr_controllers.msg import PoseRPY
+from lwr_controllers.msg import PoseRPY, PoseRPYStamped
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import PoseStamped
 from geometry_msgs.msg import Quaternion
@@ -54,7 +54,10 @@ def masterCallback(data):
 
 		#print "target value", Xsd
 
-		pub.publish(Xsd)
+		cmd = PoseRPYStamped()
+		cmd.header.stamp = node.get_clock().now().to_msg()
+		cmd.pose = Xsd
+		pub.publish(cmd)
 
 	#Update Master pose
 	master_value.position = data_pose.position
@@ -70,12 +73,12 @@ def slaveCallback(data):
 	global mode
 	global slave_value
 	if mode == "init_slave":
-		slave_value = data
+		slave_value = data.pose
 		print("slave initial pose", slave_value)
 		mode = "init_master"
 		node.get_clock().sleep_for(Duration(seconds=0.1)) # ROS 1 rospy.sleep(0.1), ROS time
 	else:
-		slave_value = data
+		slave_value = data.pose
 
 def teleopCallback(data):
 
@@ -92,7 +95,7 @@ def LineTrajectoryCommand():
 	global node, pub
 	rclpy.init()
 	node = rclpy.create_node('LineTrajectory')
-	pub = node.create_publisher(PoseRPY, '/lwr/hierarchical_controller/command', 1)
+	pub = node.create_publisher(PoseRPYStamped, '/lwr/hierarchical_controller/command', 1)
 	# ROS 2: rospy ran every subscriber in its own thread (a callback could rospy.sleep without
 	# blocking the others); one callback group per subscriber on a multi-threaded executor does
 	# the same. The executor runs from here on so that the ROS clock (/clock) is updated.
@@ -107,7 +110,7 @@ def LineTrajectoryCommand():
 	
 	sub = node.create_subscription(PoseStamped, '/sigma/sigma0/pose', masterCallback, 10,
 		callback_group=MutuallyExclusiveCallbackGroup())
-	sub_slave = node.create_subscription(PoseRPY, '/cartesian_position/pose/tooltip', slaveCallback, 10,
+	sub_slave = node.create_subscription(PoseRPYStamped, '/cartesian_position/pose/tooltip', slaveCallback, 10,
 		callback_group=MutuallyExclusiveCallbackGroup())
 	sub_teleop = node.create_subscription(Joy, '/sigma/sigma0/buttons', teleopCallback, 10,
 		callback_group=MutuallyExclusiveCallbackGroup())

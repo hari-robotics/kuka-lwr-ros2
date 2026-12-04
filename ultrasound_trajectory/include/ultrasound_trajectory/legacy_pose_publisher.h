@@ -13,28 +13,30 @@
 #define ULTRASOUND_TRAJECTORY_LEGACY_POSE_PUBLISHER_H
 
 #include <kdl/frames.hpp>
-#include <lwr_controllers/msg/pose_rpy.hpp>
+#include <lwr_controllers/msg/pose_rpy_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 namespace trm {
 
 class LegacyPosePublisher {
 public:
-    LegacyPosePublisher(rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub, bool monitor_only)
-        : pub_(pub), monitor_only_(monitor_only) {}
+    LegacyPosePublisher(rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub,
+                        rclcpp::Clock::SharedPtr clock, bool monitor_only)
+        : pub_(pub), clock_(clock), monitor_only_(monitor_only) {}
 
     // Always builds the message (so monitor_only can still be
     // inspected/logged by the caller), but only writes to the wire
     // when monitor_only_ is false -- guide Section 9 step 7: "Launch
     // the wrapper in monitor_only mode ... without publishing
     // commands."
-    lwr_controllers::msg::PoseRPY publishFullPose(const KDL::Frame& frame) {
-        lwr_controllers::msg::PoseRPY msg;
-        msg.id = 0;
-        msg.position.x = frame.p.x();
-        msg.position.y = frame.p.y();
-        msg.position.z = frame.p.z();
-        frame.M.GetRPY(msg.orientation.roll, msg.orientation.pitch, msg.orientation.yaw);
+    lwr_controllers::msg::PoseRPYStamped publishFullPose(const KDL::Frame& frame) {
+        lwr_controllers::msg::PoseRPYStamped msg;
+        msg.header.stamp = clock_->now();
+        msg.pose.id = 0;
+        msg.pose.position.x = frame.p.x();
+        msg.pose.position.y = frame.p.y();
+        msg.pose.position.z = frame.p.z();
+        frame.M.GetRPY(msg.pose.orientation.roll, msg.pose.orientation.pitch, msg.pose.orientation.yaw);
 
         if (!monitor_only_) {
             pub_->publish(msg);
@@ -47,7 +49,8 @@ public:
     const KDL::Frame& lastPublished() const { return last_published_; }
 
 private:
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr pub_;
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr pub_;
+    rclcpp::Clock::SharedPtr clock_;
     bool monitor_only_;
     KDL::Frame last_published_;
 };

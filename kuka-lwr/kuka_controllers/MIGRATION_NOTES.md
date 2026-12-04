@@ -49,7 +49,7 @@
 colcon build --packages-select kuka_controllers
 # 教程 kuka steps Part 2（仿真）：
 ros2 launch single_lwr_launch single_lwr_tool.launch.py controllers:=hierarchical_controller
-ros2 topic pub --once /lwr/hierarchical_controller/command lwr_controllers/msg/PoseRPY "{id: 1, position: {x: ..., y: ..., z: ...}}"
+ros2 topic pub --once /lwr/hierarchical_controller/command lwr_controllers/msg/PoseRPYStamped "{pose: {id: 1, position: {x: ..., y: ..., z: ...}}}"
 ros2 run kuka_controllers rcm_marker
 ```
 运行时测试见 `../../../migration_tests/tutorial_packages/README.md`。

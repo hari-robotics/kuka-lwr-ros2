@@ -15,7 +15,7 @@
  * position controller.
  *
  * Topic in  : ~action_topic  (default /ee_action_impedance, geometry_msgs/Twist)
- * Topic in  : ~pose_topic    (default /cartesian_position/pose/end_effector, lwr_controllers/PoseRPY)
+ * Topic in  : ~pose_topic    (default /cartesian_position/pose/end_effector, lwr_controllers/PoseRPYStamped)
  * Topic out : ~command_topic (default /lwr/cartesian_impedance_controller/command, lwr_controllers/CartesianImpedancePoint)
  *
  * NOTE: ~action_topic defaults to a topic distinct from /ee_action (used by
@@ -50,7 +50,7 @@
 #include "geometry_msgs/msg/wrench.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 //  kuka-lwr Controllers Msgs
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "lwr_controllers/msg/cartesian_impedance_point.hpp"
 //  Eigen lib
 #include <Eigen/Core>
@@ -165,7 +165,7 @@ public:
         force_feedback_timeout = nh->declare_parameter("force_feedback_timeout", force_feedback_timeout);
         stiffness_z_active = nh->declare_parameter("stiffness_z_active", stiffness_z_active);
 
-        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPY>(pose_topic, 10, std::bind(&EEIncrementalImpedanceNode::callback_pose, this, std::placeholders::_1));
+        sub_pose = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>(pose_topic, 10, std::bind(&EEIncrementalImpedanceNode::callback_pose, this, std::placeholders::_1));
         sub_action = nh->create_subscription<geometry_msgs::msg::Twist>(action_topic, 1, std::bind(&EEIncrementalImpedanceNode::callback_action, this, std::placeholders::_1));
         sub_force = nh->create_subscription<geometry_msgs::msg::Wrench>(force_topic, 10, std::bind(&EEIncrementalImpedanceNode::callback_force, this, std::placeholders::_1));
 
@@ -377,14 +377,14 @@ public:
     }
 
     // ── pose callback ────────────────────────────────────────────────────────
-    void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr  pose_msg) {
+    void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr  pose_msg) {
 
-        ee_x     = pose_msg->position.x;
-        ee_y     = pose_msg->position.y;
-        ee_z     = pose_msg->position.z;
-        ee_roll  = pose_msg->orientation.roll;
-        ee_pitch = pose_msg->orientation.pitch;
-        ee_yaw   = pose_msg->orientation.yaw;
+        ee_x     = pose_msg->pose.position.x;
+        ee_y     = pose_msg->pose.position.y;
+        ee_z     = pose_msg->pose.position.z;
+        ee_roll  = pose_msg->pose.orientation.roll;
+        ee_pitch = pose_msg->pose.orientation.pitch;
+        ee_yaw   = pose_msg->pose.orientation.yaw;
 
         // ── initialise command_msg once with the robot's starting pose,
         //    stiffness, damping and zero force/torque ──────────────────────────

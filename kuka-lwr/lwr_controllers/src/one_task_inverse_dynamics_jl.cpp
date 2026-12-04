@@ -184,34 +184,34 @@ namespace lwr_controllers
 
 	}
 
-	void OneTaskInverseDynamicsJL::command(const lwr_controllers::msg::PoseRPY::ConstSharedPtr &msg)
+	void OneTaskInverseDynamicsJL::command(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr &msg)
 	{	
 		KDL::Frame frame_des_;
 
-		switch(msg->id)
+		switch(msg->pose.id)
 		{
 			case 0:
 			frame_des_ = KDL::Frame(
-					KDL::Rotation::RPY(msg->orientation.roll,
-						 			  msg->orientation.pitch,
-								 	  msg->orientation.yaw),
-					KDL::Vector(msg->position.x,
-								msg->position.y,
-								msg->position.z));
+					KDL::Rotation::RPY(msg->pose.orientation.roll,
+						 			  msg->pose.orientation.pitch,
+								 	  msg->pose.orientation.yaw),
+					KDL::Vector(msg->pose.position.x,
+								msg->pose.position.y,
+								msg->pose.position.z));
 			break;
 	
 			case 1: // position only
 			frame_des_ = KDL::Frame(
-				KDL::Vector(msg->position.x,
-							msg->position.y,
-							msg->position.z));
+				KDL::Vector(msg->pose.position.x,
+							msg->pose.position.y,
+							msg->pose.position.z));
 			break;
 		
 			case 2: // orientation only
 			frame_des_ = KDL::Frame(
-				KDL::Rotation::RPY(msg->orientation.roll,
-				   	 			   msg->orientation.pitch,
-								   msg->orientation.yaw));
+				KDL::Rotation::RPY(msg->pose.orientation.roll,
+				   	 			   msg->pose.orientation.pitch,
+								   msg->pose.orientation.yaw));
 			break;
 
 			default:

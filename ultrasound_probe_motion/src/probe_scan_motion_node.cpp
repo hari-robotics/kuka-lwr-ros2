@@ -26,8 +26,8 @@
  * Topic in  : <cruise_topic>          geometry_msgs/Twist        -- default /probe_cruise_velocity
  * Topic in  : <action_topic>          geometry_msgs/Twist        -- default /probe_action
  * Topic in  : <recovery_action_topic> geometry_msgs/Twist        -- default /probe_action_recovery
- * Topic in  : <ee_pose_topic>         lwr_controllers/PoseRPY     -- default /cartesian_position/pose/end_effector
- * Topic out : <command_topic>         lwr_controllers/PoseRPY     -- default /lwr/one_task_inverse_kinematics/command
+ * Topic in  : <ee_pose_topic>         lwr_controllers/PoseRPYStamped     -- default /cartesian_position/pose/end_effector
+ * Topic out : <command_topic>         lwr_controllers/PoseRPYStamped     -- default /lwr/one_task_inverse_kinematics/command
  * Topic out : <cruise_stopped_topic>  std_msgs/Bool (latched)     -- default ~cruise_stopped
  *
  * SAFETY: <command_topic> is a shared legacy interface. Do NOT run this node at
@@ -40,7 +40,7 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "std_msgs/msg/bool.hpp"
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "ultrasound_probe_motion/action/probe_step.hpp"
 #include "ultrasound_probe_motion/quintic_duration.h"
 #include "ultrasound_probe_motion/trajectory_progress_guard.h"
@@ -64,11 +64,11 @@ private:
     rclcpp::SubscriptionBase::SharedPtr sub_action_;
     rclcpp::SubscriptionBase::SharedPtr sub_recovery_action_;
     rclcpp::SubscriptionBase::SharedPtr sub_cruise_;
-    rclcpp::Publisher<lwr_controllers::msg::PoseRPY>::SharedPtr  pub_command_;
+    rclcpp::Publisher<lwr_controllers::msg::PoseRPYStamped>::SharedPtr  pub_command_;
     rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr  pub_cruise_stopped_;
     rclcpp::TimerBase::SharedPtr      control_timer_;
 
-    lwr_controllers::msg::PoseRPY command_msg_;
+    lwr_controllers::msg::PoseRPYStamped command_msg_;
     Eigen::Isometry3d commanded_ee_pose_ = Eigen::Isometry3d::Identity();
 
     // ── calibration: flange E -> probe P ────────────────────────────────────
@@ -186,14 +186,14 @@ public:
             RCLCPP_WARN(nh_->get_logger(), "[probe_scan_motion_node] TEMPORARY settle debug logging enabled -> %s",
                      settle_debug_csv_path_.c_str());
 
-        sub_pose_   = nh_->create_subscription<lwr_controllers::msg::PoseRPY>(ee_pose_topic, 10, std::bind(&ProbeScanMotionNode::poseCb, this, std::placeholders::_1));
+        sub_pose_   = nh_->create_subscription<lwr_controllers::msg::PoseRPYStamped>(ee_pose_topic, 10, std::bind(&ProbeScanMotionNode::poseCb, this, std::placeholders::_1));
         sub_action_ = nh_->create_subscription<geometry_msgs::msg::Twist>(action_topic, 1, std::bind(&ProbeScanMotionNode::actionCb, this, std::placeholders::_1));
         sub_cruise_ = nh_->create_subscription<geometry_msgs::msg::Twist>(cruise_topic, 1, std::bind(&ProbeScanMotionNode::cruiseCb, this, std::placeholders::_1));
         if (!recovery_action_topic.empty())
             sub_recovery_action_ = nh_->create_subscription<geometry_msgs::msg::Twist>(recovery_action_topic, 1,
                                                  std::bind(&ProbeScanMotionNode::recoveryActionCb, this, std::placeholders::_1));
 
-        pub_command_ = nh_->create_publisher<lwr_controllers::msg::PoseRPY>(command_topic, 10);
+        pub_command_ = nh_->create_publisher<lwr_controllers::msg::PoseRPYStamped>(command_topic, 10);
         // ROS 1: private (~) latched publisher; ROS 2: ~/ prefix for relative names, transient_local
         pub_cruise_stopped_ = nh_->create_publisher<std_msgs::msg::Bool>(
             (cruise_stopped_topic.empty() || cruise_stopped_topic[0] == '/' || cruise_stopped_topic[0] == '~') ?
@@ -264,9 +264,9 @@ public:
     }
 
     // ── pose feedback: latch only ─────────────────────────────────────────
-    void poseCb(const lwr_controllers::msg::PoseRPY::ConstSharedPtr m) {
-        ee_x_ = m->position.x; ee_y_ = m->position.y; ee_z_ = m->position.z;
-        ee_roll_ = m->orientation.roll; ee_pitch_ = m->orientation.pitch; ee_yaw_ = m->orientation.yaw;
+    void poseCb(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr m) {
+        ee_x_ = m->pose.position.x; ee_y_ = m->pose.position.y; ee_z_ = m->pose.position.z;
+        ee_roll_ = m->pose.orientation.roll; ee_pitch_ = m->pose.orientation.pitch; ee_yaw_ = m->pose.orientation.yaw;
         if (!pose_initialized_) {
             const Eigen::Isometry3d ee = currentEePose();
             fillCommandFromEe(ee);
@@ -464,14 +464,14 @@ public:
 
     void fillCommandFromEe(const Eigen::Isometry3d& ee) {
         commanded_ee_pose_ = ee;
-        command_msg_.id = 0;
-        command_msg_.position.x = ee.translation().x();
-        command_msg_.position.y = ee.translation().y();
-        command_msg_.position.z = ee.translation().z();
+        command_msg_.pose.id = 0;
+        command_msg_.pose.position.x = ee.translation().x();
+        command_msg_.pose.position.y = ee.translation().y();
+        command_msg_.pose.position.z = ee.translation().z();
         const Eigen::Matrix3d R = ee.linear();
-        command_msg_.orientation.yaw   = std::atan2(R(1, 0), R(0, 0));
-        command_msg_.orientation.pitch = std::atan2(-R(2, 0), std::hypot(R(2, 1), R(2, 2)));
-        command_msg_.orientation.roll  = std::atan2(R(2, 1), R(2, 2));
+        command_msg_.pose.orientation.yaw   = std::atan2(R(1, 0), R(0, 0));
+        command_msg_.pose.orientation.pitch = std::atan2(-R(2, 0), std::hypot(R(2, 1), R(2, 2)));
+        command_msg_.pose.orientation.roll  = std::atan2(R(2, 1), R(2, 2));
     }
 
     // ── relative-step channels ───────────────────────────────────────────
@@ -607,6 +607,7 @@ public:
             Eigen::Isometry3d ee = Eigen::Isometry3d::Identity();
             ee.linear() = R; ee.translation() = p;
             fillCommandFromEe(ee);
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
 
             if (finished) {
@@ -630,6 +631,7 @@ public:
             break;
         }
         case Mode::SETTLING: {
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
             const Eigen::Isometry3d error = action_probe_target_.inverse() * currentProbePose();
             const double position_error = error.translation().norm();
@@ -668,6 +670,7 @@ public:
                     cruise_v_ * dt * probe_target_.linear().col(1);   // probe-frame +Y
 
             fillCommandFromEe(probe_target_ * T_P_E_);
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);
 
             if (std::abs(cruise_v_target_) <= kCruiseStopEps && std::abs(cruise_v_) <= kCruiseStopEps) {
@@ -680,6 +683,7 @@ public:
         }
         case Mode::IDLE:
         default:
+            command_msg_.header.stamp = nh_->now();
             pub_command_->publish(command_msg_);   // hold last pose
             break;
         }

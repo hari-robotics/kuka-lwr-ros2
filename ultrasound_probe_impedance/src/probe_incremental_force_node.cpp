@@ -28,7 +28,7 @@
  * Topic in  : ~action_topic  (default /probe_action_force, geometry_msgs/Twist)
  * Topic in  : ~recovery_action_topic (default /probe_action_force_recovery,
  *             geometry_msgs/Twist; uses ~recovery_step_duration)
- * Topic in  : ~pose_topic    (default /cartesian_position/pose/end_effector, lwr_controllers/PoseRPY)
+ * Topic in  : ~pose_topic    (default /cartesian_position/pose/end_effector, lwr_controllers/PoseRPYStamped)
  * Topic out : ~command_topic (default /lwr/cartesian_impedance_controller/command, lwr_controllers/CartesianImpedancePoint)
  *
  * NOTE: ~action_topic defaults to a topic distinct from /probe_action_impedance
@@ -92,7 +92,7 @@
 #include "geometry_msgs/msg/wrench.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 //  kuka-lwr Controllers Msgs
-#include "lwr_controllers/msg/pose_rpy.hpp"
+#include "lwr_controllers/msg/pose_rpy_stamped.hpp"
 #include "lwr_controllers/msg/cartesian_impedance_point.hpp"
 //  Eigen lib
 #include <Eigen/Core>
@@ -227,7 +227,7 @@ public:
         max_force_reference = nh->declare_parameter("max_force_reference",    max_force_reference);
         force_feedback_timeout = nh->declare_parameter("force_feedback_timeout", force_feedback_timeout);
 
-        sub_pose   = nh->create_subscription<lwr_controllers::msg::PoseRPY>(pose_topic, 10,
+        sub_pose   = nh->create_subscription<lwr_controllers::msg::PoseRPYStamped>(pose_topic, 10,
                                   std::bind(&ProbeIncrementalForceNode::callback_pose, this, std::placeholders::_1));
         sub_action = nh->create_subscription<geometry_msgs::msg::Twist>(action_topic, 1,
                                   std::bind(&ProbeIncrementalForceNode::callback_action, this, std::placeholders::_1));
@@ -465,14 +465,14 @@ public:
     }
 
     // ── pose callback ────────────────────────────────────────────────────────
-    void callback_pose(const lwr_controllers::msg::PoseRPY::ConstSharedPtr pose_msg) {
+    void callback_pose(const lwr_controllers::msg::PoseRPYStamped::ConstSharedPtr pose_msg) {
 
-        ee_x     = pose_msg->position.x;
-        ee_y     = pose_msg->position.y;
-        ee_z     = pose_msg->position.z;
-        ee_roll  = pose_msg->orientation.roll;
-        ee_pitch = pose_msg->orientation.pitch;
-        ee_yaw   = pose_msg->orientation.yaw;
+        ee_x     = pose_msg->pose.position.x;
+        ee_y     = pose_msg->pose.position.y;
+        ee_z     = pose_msg->pose.position.z;
+        ee_roll  = pose_msg->pose.orientation.roll;
+        ee_pitch = pose_msg->pose.orientation.pitch;
+        ee_yaw   = pose_msg->pose.orientation.yaw;
 
         Eigen::Matrix3d R_now =
             (Eigen::AngleAxisd(ee_yaw,   Eigen::Vector3d::UnitZ())

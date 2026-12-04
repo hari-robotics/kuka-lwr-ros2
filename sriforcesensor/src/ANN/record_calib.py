@@ -9,7 +9,7 @@ import csv
 from geometry_msgs.msg import Vector3, PointStamped, Point, Twist, TwistStamped
 from std_msgs.msg import Float32, Bool
 # from rospy.names import global_name  (ROS 1 only, unused)
-from lwr_controllers.msg import PoseRPY, ArmState
+from lwr_controllers.msg import PoseRPYStamped, ArmState
 
 
 
@@ -21,7 +21,7 @@ def get_sensor_force(data):
 
 def get_orientation(msg):
     global ee_euler
-    ee_euler = msg.orientation 
+    ee_euler = msg.pose.orientation 
 
 # ROS 1: filename = rospy.get_param("/file_name") at import (global parameter, set with
 # `rosparam set file_name 'probe_data2.csv'`). ROS 2 has no global parameters: it is the node
@@ -42,7 +42,7 @@ def main():
     if filename is None:
         raise KeyError('file_name')  # as rospy.get_param() without default
     node.create_subscription(Twist, '/Force', get_sensor_force, 10)
-    node.create_subscription(PoseRPY, '/cartesian_position/pose/end_effector', get_orientation, 10)
+    node.create_subscription(PoseRPYStamped, '/cartesian_position/pose/end_effector', get_orientation, 10)
     # rclpy Rate needs the node spun in another thread; the loop below stays as in ROS 1
     spin_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spin_thread.start()
