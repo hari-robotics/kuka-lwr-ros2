@@ -11,11 +11,11 @@ needle_cali_tooltip:
 #   y: 0.018
 #   z: 128.706
 
-# 2026-11-24
+# 2026-11-26
 pin_cali_tooltip:
-  x: -1.265
-  y: -1.302
-  z: 119.405
+  x: 0.125
+  y: 0.795
+  z: 120.258
 
 sim_tooltip:
   x: 0
