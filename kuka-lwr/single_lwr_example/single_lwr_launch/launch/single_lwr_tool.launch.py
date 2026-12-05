@@ -95,7 +95,7 @@ def generate_launch_description():
              condition=IfCondition(use_lwr_sim)),
 
         Node(name='lwr_rviz', package='rviz2', executable='rviz2', respawn=False, output='screen',
-             arguments=['-d', str(package / 'launch/rviz_config.rviz')],
+             arguments=['-d', str(package / 'config/rviz_config.rviz')],
              condition=IfCondition(LaunchConfiguration('use_rviz'))),
 
         # robot simulation uses the full robot description

@@ -36,8 +36,10 @@ CALIB_MANUAL = CONFIG_DIR / "calib_manual.yaml"
 # Calibration of the current probe mounting
 PROBE_CALIBRATION = CONFIG_DIR / "calibrated_transformation.yaml"
 CALIBRATION_KEY = "probe_frame_to_ee_frame"
+# Pixel spacing [sx, sy] in mm per pixel of /us_image, estimated with the transformation
+PIXEL_SPACING_KEY = "pixel_spacing"
 # Header comments of the calibration file kept with the dataset ("# generated_at: ...")
-HEADER_FIELDS = ("generated_at", "num_points", "singular_values")
+HEADER_FIELDS = ("generated_at", "num_points", "singular_values", "rms_residual")
 
 
 def load_probe_calibration(path: Path = PROBE_CALIBRATION) -> np.ndarray:
@@ -58,6 +60,19 @@ def load_probe_calibration(path: Path = PROBE_CALIBRATION) -> np.ndarray:
     T[:3, :3] = u @ np.diag([1.0, 1.0, float(np.linalg.det(u @ vt))]) @ vt
     T[:3, 3] /= 1000.0
     return T
+
+
+def load_pixel_spacing(path: Path = PROBE_CALIBRATION) -> tuple[float, float]:
+    """
+    (sx, sy) [mm/pixel] of /us_image from the calibration file: a pixel (u, v) (column, row) is the point
+    (sx * u, sy * v, 0) of the probe frame [mm]
+    """
+    content = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if PIXEL_SPACING_KEY not in content:
+        raise KeyError(f"{path} has no {PIXEL_SPACING_KEY}: "
+                       "run ros2 run ultrasound_calibration us_image_frame_calibration again")
+    sx, sy = (float(v) for v in content[PIXEL_SPACING_KEY])
+    return sx, sy
 
 
 def calibration_header(path: Path = PROBE_CALIBRATION) -> dict[str, str]:

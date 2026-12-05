@@ -8,7 +8,7 @@ from cv_bridge import CvBridge
 import numpy as np
 import yaml
 
-from ultrasound_calibration.probe_calibration import CALIB_MANUAL, PROBE_CALIBRATION
+from ultrasound_calibration.probe_calibration import CALIB_MANUAL, PROBE_CALIBRATION, load_pixel_spacing
 import tf_transformations
 
 # Landmark position (record_landmark) and calibration result, in config/ of this package
@@ -21,7 +21,14 @@ class UltrasoundImageFrameValidationNode(Node):
 
         # ultrasound image frame with respect to the end-effector frame, translation in mm
         self.probe_frame_to_ee_frame = np.array(yaml.safe_load(CALIBRATION_OUTPUT.read_text())["probe_frame_to_ee_frame"], dtype=np.float64)
-        self.get_logger().info("Calibration loaded from {}:\n{}".format(CALIBRATION_OUTPUT, self.probe_frame_to_ee_frame))
+        # mm per pixel, estimated with the calibration
+        self.sx, self.sy = load_pixel_spacing(CALIBRATION_OUTPUT)
+        self.get_logger().info("Calibration loaded from {}:\n{}\npixel spacing (mm/pixel): sx = {}, sy = {}".format(
+            CALIBRATION_OUTPUT, self.probe_frame_to_ee_frame, self.sx, self.sy))
+        # landmark estimated with the calibration (None for a calibration without it)
+        estimated = yaml.safe_load(CALIBRATION_OUTPUT.read_text()).get("landmark_estimated")
+        self.landmark_estimated = None if estimated is None else np.array(estimated, dtype=np.float64)
+        self.get_logger().info("Estimated landmark (mm): {}".format(self.landmark_estimated))
 
         # actual position of the landmark, compared with the clicked points, unit: mm
         landmark = yaml.safe_load(LANDMARK_CONFIG.read_text())["landmark_position"]
@@ -32,11 +39,6 @@ class UltrasoundImageFrameValidationNode(Node):
         self.bridge = CvBridge()
 
         self.end_effector_pose = None
-
-        # Physical size of the full US image (mm), same as us_image_frame_calibration.py
-        self.physical_depth, self.physical_width = 40.0, 40.0
-        self.height_scale_factor = None
-        self.width_scale_factor = None
 
         # Last clicked pixel (u,v) and its position in the robot base frame (mm)
         self.clicked_pixel = None
@@ -58,9 +60,6 @@ class UltrasoundImageFrameValidationNode(Node):
     def us_image_callback(self, msg: Image):
         # ---- US image (BGR), used in full ----
         us_image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
-        height, width = us_image.shape[:2]
-        self.height_scale_factor = self.physical_depth / height
-        self.width_scale_factor = self.physical_width / width
 
         if self.clicked_pixel is not None:
             x, y, z = self.clicked_point_in_robot_base_frame
@@ -80,7 +79,7 @@ class UltrasoundImageFrameValidationNode(Node):
                 return
 
             # u is the column index, v is the row index
-            p_i = np.array([u * self.width_scale_factor, v * self.height_scale_factor, 0.0, 1.0], dtype=np.float64) # convert pixel coordinates to physical coordinates in the US image frame
+            p_i = np.array([u * self.sx, v * self.sy, 0.0, 1.0], dtype=np.float64) # convert pixel coordinates to physical coordinates in the US image frame
 
             end_effector_to_robot_base = self.pose_rpy_stamped_to_transformation_matrix(self.end_effector_pose)
             self.clicked_point_in_robot_base_frame = (end_effector_to_robot_base @ self.probe_frame_to_ee_frame @ p_i)[:3]
@@ -92,7 +91,12 @@ class UltrasoundImageFrameValidationNode(Node):
             # RMSE of this click over the x, y, z components of its error to the landmark
             error = self.clicked_point_in_robot_base_frame - self.target_point_in_robot_base_frame
             rmse = np.sqrt(np.mean(np.square(error)))
-            self.get_logger().info("Error to the landmark (mm): {}, xyz RMSE = {:.3f}".format(np.round(error, 3), rmse))
+            self.get_logger().info("Error to the recorded landmark (mm): {}, xyz RMSE = {:.3f}, |error| = {:.3f}".format(
+                np.round(error, 3), rmse, float(np.linalg.norm(error))))
+            if self.landmark_estimated is not None:
+                error = self.clicked_point_in_robot_base_frame - self.landmark_estimated
+                self.get_logger().info("Error to the estimated landmark (mm): {}, xyz RMSE = {:.3f}, |error| = {:.3f}".format(
+                    np.round(error, 3), float(np.sqrt(np.mean(np.square(error)))), float(np.linalg.norm(error))))
 
             return
 
@@ -124,7 +128,8 @@ def main():
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == '__main__':
     main()

@@ -10,7 +10,7 @@ Python sources in `scripts/`, installed as the module `ultrasound_calibration`.
 | File | Content | Written by |
 | --- | --- | --- |
 | `calib_manual.yaml` | `landmark_position` in the base frame [mm] | `record_landmark` (or by hand) |
-| `calibrated_transformation.yaml` | `probe_frame_to_ee_frame` = T_P_to_E [mm] | `us_image_frame_calibration` |
+| `calibrated_transformation.yaml` | `probe_frame_to_ee_frame` = T_P_to_E [mm], `pixel_spacing` = [sx, sy] [mm/pixel], `landmark_estimated` [mm] | `us_image_frame_calibration` |
 
 The nodes find this folder from the source or the install space (`probe_calibration.CONFIG_DIR`: the first ancestor
 with `src/ultrasound_calibration/config`), so the results stay in the source package without `--symlink-install`.
@@ -19,9 +19,20 @@ with `src/ultrasound_calibration/config`), so the results stay in the source pac
 
 ```bash
 ros2 run ultrasound_calibration record_landmark [--samples 20]   # pointer tooltip on the landmark
-ros2 run ultrasound_calibration us_image_frame_calibration        # click the landmark in /us_image, >= 3 poses
+ros2 run ultrasound_calibration us_image_frame_calibration        # click the landmark in /us_image, >= 4 poses
 ros2 run ultrasound_calibration us_image_frame_validation         # click: position and error to the landmark
 ```
+
+`us_image_frame_calibration` estimates T_P_to_E, the pixel spacing (sx, sy) and the landmark position L together
+(least squares on T_E (R (sx u, sy v, 0) + t) = L, from 4 clicks on; the recorded landmark is a weak prior, parameter
+`landmark_prior_std`, 50 mm). L is only determined if the probe orientation varies (> 20 deg, printed): rotate the
+probe about several axes and spread the clicks over the image. It prints the residual RMS with the landmark fixed
+and estimated (a large drop means the recorded landmark is off) and writes `landmark_estimated` to the calibration
+file; `us_image_frame_validation` reports the error to both landmarks. Recalibrate after changing the image depth or the frame grabber crop. It broadcasts every
+new calibration on `/tf_static` as `lwr_7_link` ->
+`probe`, and the landmark as `lwr_base_link` -> `landmark` (recorded) and `landmark_estimated`: in RViz (TF display) the landmark seen in the image plane
+(x-y plane of `probe`) should lie at `landmark`. Do not run `probe_interface` at the same time: it broadcasts `probe`
+from the calibration file.
 
 ## Probe frame interface: `probe_interface`
 
